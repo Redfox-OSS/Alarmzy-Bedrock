@@ -30,20 +30,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
@@ -94,6 +98,7 @@ import dev.redfox.bedrock.theme.BrSpacing
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -172,7 +177,14 @@ private fun TimerSetup(timer: TimerState, onIntent: (TimerIntent) -> Unit) {
     val colors = BedrockTheme.colors
     val type = BedrockTheme.typography
     val (h, m, s) = millisToHms(timer.pickerMs)
-    val set = { hh: Int, mm: Int, ss: Int -> onIntent(TimerIntent.SetDuration(hmsToMillis(hh, mm, ss))) }
+    val hours = rememberWheelState(range = 100, value = h)
+    val minutes = rememberWheelState(range = 60, value = m)
+    val seconds = rememberWheelState(range = 60, value = s)
+    // What the wheels show right now, even mid-spin. The saved duration only catches up once a
+    // wheel rests, so Start must read this: otherwise a quick tap starts the previous duration.
+    val shownMs by remember { derivedStateOf { hmsToMillis(hours.value, minutes.value, seconds.value) } }
+    val scope = rememberCoroutineScope()
+    val save = { onIntent(TimerIntent.SetDuration(shownMs)) }
 
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.weight(1f))
@@ -202,11 +214,11 @@ private fun TimerSetup(timer: TimerState, onIntent: (TimerIntent) -> Unit) {
                     .border(1.dp, colors.line, BrShapes.Large)
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                NumberWheel(range = 100, value = h, onValueChange = { set(it, m, s) }, description = "Hours", modifier = Modifier.weight(1f))
+                NumberWheel(wheel = hours, savedValue = h, onSettled = save, description = "Hours", modifier = Modifier.weight(1f))
                 WheelColon()
-                NumberWheel(range = 60, value = m, onValueChange = { set(h, it, s) }, description = "Minutes", modifier = Modifier.weight(1f))
+                NumberWheel(wheel = minutes, savedValue = m, onSettled = save, description = "Minutes", modifier = Modifier.weight(1f))
                 WheelColon()
-                NumberWheel(range = 60, value = s, onValueChange = { set(h, m, it) }, description = "Seconds", modifier = Modifier.weight(1f))
+                NumberWheel(wheel = seconds, savedValue = s, onSettled = save, description = "Seconds", modifier = Modifier.weight(1f))
             }
         }
 
@@ -219,8 +231,14 @@ private fun TimerSetup(timer: TimerState, onIntent: (TimerIntent) -> Unit) {
             TimerUiState.Presets.forEachIndexed { i, preset ->
                 BrChip(
                     label = spokenDuration(preset),
-                    selected = preset == timer.pickerMs,
-                    onClick = { onIntent(TimerIntent.SetDuration(preset)) },
+                    selected = preset == shownMs,
+                    onClick = {
+                        onIntent(TimerIntent.SetDuration(preset))
+                        val (ph, pm, ps) = millisToHms(preset)
+                        scope.launch { hours.glideTo(ph) }
+                        scope.launch { minutes.glideTo(pm) }
+                        scope.launch { seconds.glideTo(ps) }
+                    },
                     modifier = Modifier.revealOnEnter(2 + i)
                 )
             }
@@ -228,12 +246,12 @@ private fun TimerSetup(timer: TimerState, onIntent: (TimerIntent) -> Unit) {
         Spacer(Modifier.height(BrSpacing.XL))
         BrButton(
             text = "Start",
-            onClick = { onIntent(TimerIntent.Start) },
+            onClick = { onIntent(TimerIntent.Start(shownMs)) },
             modifier = Modifier.fillMaxWidth().revealOnEnter(2 + TimerUiState.Presets.size),
             variant = ButtonVariant.Primary,
             size = ButtonSize.Large,
             icon = rememberVectorPainter(Icons.Rounded.PlayArrow),
-            enabled = timer.pickerMs > 0
+            enabled = shownMs > 0
         )
         Spacer(Modifier.height(BrSpacing.L))
     }
@@ -256,56 +274,76 @@ private val WheelHeight = 240.dp
 private val SelectionBandHeight = 68.dp
 private const val WheelLoops = 1000
 
+/** A looping drum's position and the [value] it stands for, readable while it's still moving. */
+@Stable
+private class WheelState(val range: Int, initialValue: Int) {
+    private val middle = (range * WheelLoops / 2).let { it - it % range } + initialValue
+    val list = LazyListState(firstVisibleItemIndex = middle)
+
+    /** Where [glideTo] is heading; null when the user (or nothing) is moving the wheel. */
+    private var target by mutableStateOf<Int?>(null)
+
+    val centerIndex by derivedStateOf {
+        val info = list.layoutInfo
+        val center = (info.viewportStartOffset + info.viewportEndOffset) / 2
+        info.visibleItemsInfo.minByOrNull { abs(it.offset + it.size / 2 - center) }?.index ?: middle
+    }
+
+    /** The centered number, or the one the wheel is gliding to. */
+    val value: Int get() = target ?: (centerIndex % range)
+
+    /** Turns the wheel to [newValue], stopping any spin. A touch on the wheel takes over. */
+    suspend fun glideTo(newValue: Int) {
+        target = newValue
+        try {
+            list.animateScrollToItem(centerIndex - centerIndex % range + newValue)
+        } finally {
+            if (target == newValue) target = null
+        }
+    }
+}
+
+@Composable
+private fun rememberWheelState(range: Int, value: Int): WheelState = remember { WheelState(range, value) }
+
 /**
  * Looping drum picker. The centered item is the value; it snaps to center, ticks a haptic per
- * value, and reports the value once scrolling settles. External [value] changes (presets,
- * restored state) scroll the wheel to match.
+ * value, and calls [onSettled] once scrolling rests. When [savedValue] changes elsewhere (state
+ * restored from disk) a resting wheel turns to match.
  */
 @Composable
 private fun NumberWheel(
-    range: Int,
-    value: Int,
-    onValueChange: (Int) -> Unit,
+    wheel: WheelState,
+    savedValue: Int,
+    onSettled: () -> Unit,
     description: String,
     modifier: Modifier = Modifier,
 ) {
     val colors = BedrockTheme.colors
     val digits = BedrockTheme.typography.numeral.copy(fontSize = 52.sp, lineHeight = 56.sp)
     val haptics = LocalHapticFeedback.current
+    val state = wheel.list
+    val range = wheel.range
     val count = range * WheelLoops
-    val middle = remember(range) { (count / 2) - (count / 2) % range }
-    val state = rememberLazyListState(initialFirstVisibleItemIndex = middle + value)
     val fling = rememberSnapFlingBehavior(lazyListState = state, snapPosition = SnapPosition.Center)
-    val currentOnValueChange by rememberUpdatedState(onValueChange)
-    val currentValue by rememberUpdatedState(value)
-
-    val centerIndex by remember {
-        derivedStateOf {
-            val info = state.layoutInfo
-            val center = (info.viewportStartOffset + info.viewportEndOffset) / 2
-            info.visibleItemsInfo.minByOrNull { abs(it.offset + it.size / 2 - center) }?.index ?: (middle + currentValue)
-        }
-    }
+    val currentOnSettled by rememberUpdatedState(onSettled)
+    val currentSaved by rememberUpdatedState(savedValue)
 
     // Haptic tick as each value passes the center.
     LaunchedEffect(state) {
-        snapshotFlow { centerIndex }.distinctUntilChanged().drop(1).collect {
+        snapshotFlow { wheel.centerIndex }.distinctUntilChanged().drop(1).collect {
             if (state.isScrollInProgress) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
         }
     }
-    // Report the settled value.
+    // Save the settled value.
     LaunchedEffect(state) {
         snapshotFlow { state.isScrollInProgress }.distinctUntilChanged().filter { !it }.collect {
-            val v = centerIndex % range
-            if (v != currentValue) currentOnValueChange(v)
+            if (wheel.value != currentSaved) currentOnSettled()
         }
     }
-    // Follow external changes (presets / restored state).
-    LaunchedEffect(value) {
-        if (!state.isScrollInProgress && centerIndex % range != value) {
-            val base = centerIndex - centerIndex % range
-            state.animateScrollToItem(base + value)
-        }
+    // Follow state restored from disk.
+    LaunchedEffect(savedValue) {
+        if (!state.isScrollInProgress && wheel.value != savedValue) wheel.glideTo(savedValue)
     }
 
     LazyColumn(
@@ -315,7 +353,7 @@ private fun NumberWheel(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .height(WheelHeight)
-            .semantics { contentDescription = "$description ${"%02d".format(value)}" }
+            .semantics { contentDescription = "$description ${"%02d".format(wheel.value)}" }
     ) {
         items(count) { index ->
             Box(

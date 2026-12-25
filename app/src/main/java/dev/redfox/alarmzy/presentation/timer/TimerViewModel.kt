@@ -27,7 +27,7 @@ class TimerViewModel @Inject constructor(
     fun onIntent(intent: TimerIntent) {
         when (intent) {
             is TimerIntent.SetDuration -> engine.setPicker(intent.durationMs)
-            TimerIntent.Start -> engine.start(_uiState.value.timer.pickerMs)
+            is TimerIntent.Start -> engine.start(intent.durationMs)
             TimerIntent.Pause -> engine.pause()
             TimerIntent.Resume -> engine.resume()
             TimerIntent.AddMinute -> engine.addMinute()
