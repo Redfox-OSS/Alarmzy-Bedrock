@@ -12,6 +12,8 @@ enum class DarkVariant(val displayName: String) {
     companion object {
         val DEFAULT = BASALT
 
-        fun fromName(name: String?): DarkVariant = entries.firstOrNull { it.name == name } ?: DEFAULT
+        /** Parses a persisted name; Alarmzy 2.x's AMOLED black ("DARKEST") carries over to [PITCH]. */
+        fun fromName(name: String?): DarkVariant =
+            if (name == "DARKEST") PITCH else entries.firstOrNull { it.name == name } ?: DEFAULT
     }
 }

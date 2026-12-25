@@ -15,9 +15,19 @@ enum class AccentColor(val displayName: String, val swatch: Long) {
     companion object {
         val DEFAULT = EMBER
 
-        /** Parses a persisted name, falling back to [DEFAULT] for removed/unknown accents. */
-        fun fromName(name: String?): AccentColor =
-            // ROSE was renamed RED (Bedrock 0.2.0); keep that choice.
-            if (name == "ROSE") RED else entries.firstOrNull { it.name == name } ?: DEFAULT
+        /**
+         * Parses a persisted name. Names saved by older versions map to the nearest accent, so an
+         * update keeps the user's choice; unknown names fall back to [DEFAULT].
+         */
+        fun fromName(name: String?): AccentColor = when (name) {
+            // Alarmzy 2.x (Obsidian). Its white LUMINOUS has no counterpart and takes the default.
+            "CRIMSON" -> RED
+            "ELECTRIC" -> TIDE
+            "SOLAR" -> SAND
+            "EMERALD" -> MOSS
+            // Renamed in Bedrock 0.2.0.
+            "ROSE" -> RED
+            else -> entries.firstOrNull { it.name == name } ?: DEFAULT
+        }
     }
 }

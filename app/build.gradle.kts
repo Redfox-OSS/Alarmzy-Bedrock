@@ -26,12 +26,12 @@ android {
     }
 
     defaultConfig {
-        // Its own id, so it installs beside the Obsidian Alarmzy (dev.redfox.alarmzy).
-        applicationId = "dev.redfox.alarmzy.bedrock"
+        // The Play listing's id: this app updates the Obsidian Alarmzy (up to 2.2.1, code 6) in place.
+        applicationId = "dev.redfox.alarmzy"
         minSdk = 31
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.0.3"
+        versionCode = 7
+        versionName = "3.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -110,7 +110,7 @@ dependencies {
     // Coil
     implementation(libs.coil.compose)
 
-    // Obsidian design system (theme, components, motion, glows)
+    // Bedrock design system (theme, components, motion)
     implementation(libs.bedrock)
 
     // Haze (glass blur behind the header + floating nav bar)

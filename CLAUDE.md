@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Alarmzy is a standalone Android alarm app whose differentiating feature is **alarm grouping**: users create named groups (Work, Gym, etc.) and a master toggle on each group enables/disables all member alarms at once — cascading the schedule/cancel down to every alarm in the group. Google Clock lacks this; Samsung's clock has it but is device-locked.
 
-One module, `:app` (package `dev.redfox.alarmzy`, min SDK 31 / target/compile SDK 36). The design system is Bedrock (`dev.redfox:bedrock`, github.com/Redfox-OSS/bedrock), from its Maven repository at `https://redfox-oss.github.io/bedrock/maven`. This repository is Alarmzy rebuilt on Bedrock (Obsidian's calmer successor); the Obsidian version lives at github.com/Redfox-OSS/Alarmzy. It installs as its own app (`dev.redfox.alarmzy.bedrock`, "Alarmzy Bedrock"), so both can sit on one phone.
+One module, `:app` (package `dev.redfox.alarmzy`, min SDK 31 / target/compile SDK 36). The design system is Bedrock (`dev.redfox:bedrock`, github.com/Redfox-OSS/bedrock), from its Maven repository at `https://redfox-oss.github.io/bedrock/maven`. Alarmzy was rebuilt on Bedrock from an earlier Obsidian version (2.x). From 3.0.0 this app uses that version's id (`dev.redfox.alarmzy`) and upload key, so it updates existing Play installs in place: keep the Room schema, DataStore keys and saved enum names readable (`AccentColor.fromName` / `DarkVariant.fromName` map the 2.x names).
 
 Alarmzy is free and open source (GPL-3.0): every feature is available to everyone. There is no billing, Pro tier or paywall — don't add feature gates.
 
@@ -100,7 +100,8 @@ Weather is opt-in (off by default) and is the app's only network use: a `Weather
 - `nextTriggerTimeMillis` is denormalized onto the alarm row and recomputed on every save/toggle so `getNextEnabledAlarm()` (home-screen "next alarm" indicator) is a cheap `ORDER BY … LIMIT 1` query.
 - **Cascade toggle lives in `GroupRepositoryImpl.toggleGroup()`**: it flips the group flag, flips every member alarm's `isEnabled`, recomputes trigger times, and schedules/cancels each alarm through the `AlarmScheduler`. Preserve this behavior — it's the app's headline feature.
 - Groups have an optional category `icon` (`GroupIcon` enum; the persisted `key` must never be renamed) and `color` hex string.
-- Room schema version is 3 with explicit `MIGRATION_1_2` (adds group `color`) and `MIGRATION_2_3` (adds group `icon`). `exportSchema = true` writes JSON to `app/schemas/` — bump the version and add a `Migration` (never rely on destructive migration) when changing entities.
+- Room schema version is 5 with explicit migrations: `1_2` (group `color`), `2_3` (group `icon`), `3_4` (group ringtone), `4_5` (alarm `date`). `exportSchema = true` writes JSON to `app/schemas/` — bump the version and add a `Migration` (never rely on destructive migration) when changing entities.
+- **Dated alarms**: `RepeatMode.OnDate` is stored as an ISO string in `AlarmEntity.date`. Always get trigger times from `AlarmEntity.nextTrigger()` and check `isExpired()`: a dated alarm must never ring on another day (boot and group toggles switch expired ones off; turning one back on by hand clears the date).
 
 **In-app updates** (`presentation/update/InAppUpdater`, created in `MainActivity.onCreate`): Play Core app-update. Releases with in-app update priority ≥ 4 (set via the Play Developer API, not the Console UI) force an IMMEDIATE update; anything else offers a FLEXIBLE update at most once a day and shows `UpdateReadyBanner` ("Update ready · Restart") when downloaded. Only works for Play-installed builds (internal testing counts); sideloaded builds silently get no update info.
 

@@ -1,14 +1,4 @@
-# Alarmzy Bedrock
-
-Alarmzy rebuilt on the [Bedrock](https://github.com/Redfox-OSS/bedrock) design system: the same app
-and features as [Alarmzy](https://github.com/Redfox-OSS/Alarmzy), with Bedrock's calmer look (frosted
-glass, mid-bright colour inside surfaces instead of glows, motion that never bounces, and an
-icon-only tab bar you can scrub). It installs as its own app, beside the original.
-
-**Building:** `./gradlew assembleDebug`. Bedrock comes from its Maven repository; to work on Bedrock
-and the app together, clone it next to this repository (`../Bedrock`) and build with `-PlocalBedrock`.
-
----
+# Alarmzy
 
 A standalone Android alarm app with **alarm grouping** as its killer feature. Create named groups of alarms and toggle them all on or off with a single switch.
 
@@ -21,6 +11,7 @@ Google Clock doesn't support alarm grouping. Samsung's Clock app does, but it's 
 ### Core Alarm
 - Create, edit, and delete alarms with a dial time picker
 - Repeat modes: Once, Daily, Weekdays, Weekends, or custom day selection
+- Alarms for one specific date, picked from a calendar
 - Alarm labels
 - Ringtone selection from device alarm tones with preview
 - Vibration toggle
@@ -50,7 +41,7 @@ Google Clock doesn't support alarm grouping. Samsung's Clock app does, but it's 
 - Optional weather (off by default) via Open-Meteo, or OpenWeather with your own key
 
 ### Settings
-- Always-dark theme with five accent colors and two dark variants
+- Always-dark theme with six accent colors and three dark variants
 - Default snooze duration, vibration, and gradual volume preferences
 - Customizable alarm screen: background photo, quote and clock position
 
@@ -109,7 +100,9 @@ di/                    Hilt modules (Database, Repository, Alarm)
 ./gradlew assembleDebug
 ```
 
-Requires JDK 17+ and Android SDK 36.
+Requires JDK 17+ and Android SDK 36. [Bedrock](https://github.com/Redfox-OSS/bedrock) comes from its
+Maven repository; to work on Bedrock and the app together, clone it next to this repository
+(`../Bedrock`) and build with `-PlocalBedrock`.
 
 ## License
 

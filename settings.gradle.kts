@@ -26,7 +26,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Alarmzy-Bedrock"
+rootProject.name = "Alarmzy"
 include(":app")
 
 // While changing Bedrock and this app together, build with -PlocalBedrock (or put
