@@ -1,5 +1,6 @@
 package dev.redfox.alarmzy.presentation.settings
 
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -20,6 +21,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -36,6 +38,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -74,6 +77,8 @@ import dev.redfox.bedrock.theme.BedrockTheme
 import dev.redfox.bedrock.theme.BrSpacing
 
 private val SnoozeOptions = listOf(5, 10, 15, 20, 30)
+
+private const val PrivacyPolicyUrl = "https://debayan.space/alarmzy/privacy-policy"
 
 /** Where a [ListRow]'s text starts when its leading slot is a default 34dp [IconTile]. */
 private val RowTextInset: Dp = BrSpacing.L + 34.dp + BrSpacing.M
@@ -220,14 +225,35 @@ fun SettingsScreen(
                     ListRow(
                         title = "Alarmzy",
                         subtitle = "Version ${appVersionName()}",
-                        leading = { IconTile(painterResource(R.drawable.ic_info)) }
+                        leading = { IconTile(painterResource(R.drawable.ic_info)) },
+                        divider = true
                     )
+                    PrivacyPolicyRow()
                 }
             }
         }
 
         BrTopBar(title = "Settings", collapse = collapse, modifier = Modifier.align(Alignment.TopCenter))
     }
+}
+
+/** Google Play requires the policy to be reachable from inside the app, not only from the listing. */
+@Composable
+private fun PrivacyPolicyRow() {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    ListRow(
+        title = "Privacy policy",
+        subtitle = "Opens in your browser",
+        leading = { IconTile(rememberVectorPainter(Icons.Outlined.Shield)) },
+        chevron = true,
+        onClick = {
+            // Throws when the phone has no browser; show the address so it can be opened elsewhere.
+            runCatching { uriHandler.openUri(PrivacyPolicyUrl) }.onFailure {
+                Toast.makeText(context, "No browser found. Visit ${PrivacyPolicyUrl.removePrefix("https://")}", Toast.LENGTH_LONG).show()
+            }
+        }
+    )
 }
 
 @Composable
