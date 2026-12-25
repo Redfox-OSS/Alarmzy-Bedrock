@@ -7,7 +7,6 @@ import dagger.hilt.android.AndroidEntryPoint
 import dev.redfox.alarmzy.data.local.dao.AlarmDao
 import dev.redfox.alarmzy.data.repository.AlarmRepositoryImpl
 import dev.redfox.alarmzy.domain.model.Alarm
-import dev.redfox.alarmzy.domain.model.RepeatMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -50,10 +49,12 @@ class BootReceiver : BroadcastReceiver() {
 
                 val enabledAlarms = alarmDao.getAllEnabledAlarms()
                 for (entity in enabledAlarms) {
-                    val days = AlarmRepositoryImpl.parseDays(entity.repeatDays)
-                    val nextTrigger = AlarmRepositoryImpl.calculateNextTriggerTime(
-                        entity.hour, entity.minute, days
-                    )
+                    // Its day passed while the phone was off: switch it off rather than ring late.
+                    if (with(AlarmRepositoryImpl) { entity.isExpired() }) {
+                        alarmDao.setAlarmEnabled(entity.id, false)
+                        continue
+                    }
+                    val nextTrigger = with(AlarmRepositoryImpl) { entity.nextTrigger() }
                     alarmDao.updateNextTriggerTime(entity.id, nextTrigger)
 
                     val alarm = Alarm(
@@ -61,7 +62,7 @@ class BootReceiver : BroadcastReceiver() {
                         hour = entity.hour,
                         minute = entity.minute,
                         isEnabled = true,
-                        repeatMode = RepeatMode.fromDays(days),
+                        repeatMode = with(AlarmRepositoryImpl) { entity.repeatMode() },
                         ringtoneUri = entity.ringtoneUri,
                         nextTriggerTimeMillis = nextTrigger
                     )

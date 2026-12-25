@@ -25,6 +25,8 @@ data class AlarmEntity(
     val label: String = "",
     val isEnabled: Boolean = true,
     val repeatDays: String = "",
+    /** ISO date ("2027-01-03") of an alarm that rings on one chosen day; null otherwise. */
+    val date: String? = null,
     val ringtoneUri: String? = null,
     val ringtoneName: String? = null,
     val vibrationEnabled: Boolean = true,

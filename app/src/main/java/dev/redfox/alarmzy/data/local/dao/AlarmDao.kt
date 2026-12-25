@@ -48,6 +48,9 @@ interface AlarmDao {
     @Query("UPDATE alarms SET nextTriggerTimeMillis = :triggerTime WHERE id = :alarmId")
     suspend fun updateNextTriggerTime(alarmId: Long, triggerTime: Long)
 
+    @Query("UPDATE alarms SET date = :date WHERE id = :alarmId")
+    suspend fun updateDate(alarmId: Long, date: String?)
+
     @Query("SELECT * FROM alarms WHERE isEnabled = 1")
     suspend fun getAllEnabledAlarms(): List<AlarmEntity>
 

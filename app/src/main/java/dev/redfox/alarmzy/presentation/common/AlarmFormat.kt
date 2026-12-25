@@ -34,6 +34,7 @@ private fun DayOfWeek.short(): String = getDisplayName(TextStyle.SHORT, Locale.g
 /** Card subtitle: "Weekdays · Mon, Tue, Wed, Thu, Fri", "Once", "Mon, Wed, Fri"… */
 fun RepeatMode.detailText(): String = when (this) {
     RepeatMode.OneTime -> "Once"
+    is RepeatMode.OnDate -> displayName
     RepeatMode.Daily -> "Every day"
     RepeatMode.Weekdays, RepeatMode.Weekends ->
         "$displayName · " + toDays().sortedBy { it.value }.joinToString(", ") { it.short() }
@@ -47,7 +48,7 @@ val Alarm.caption: String?
         .joinToString(" · ")
         .ifBlank { null }
 
-/** "Today", "Tomorrow", "Friday" or "Oct 3" for the next-alarm banner. */
+/** "Today", "Tomorrow", "Friday" or "Sat, Oct 3" for the next-alarm banner. */
 fun relativeDay(epochMillis: Long, today: LocalDate = LocalDate.now()): String {
     val date = Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).toLocalDate()
     val days = java.time.temporal.ChronoUnit.DAYS.between(today, date)
@@ -55,6 +56,21 @@ fun relativeDay(epochMillis: Long, today: LocalDate = LocalDate.now()): String {
         days == 0L -> "Today"
         days == 1L -> "Tomorrow"
         days in 2..6 -> date.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())
-        else -> date.format(java.time.format.DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()))
+        else -> RepeatMode.formatDate(date, today)
+    }
+}
+
+/** "8 days 16 h", "3 h 20 min", "5 min": the wait until [to], in its two largest units. */
+fun timeUntil(now: java.time.LocalDateTime, to: java.time.LocalDateTime, zone: ZoneId = ZoneId.systemDefault()): String {
+    val seconds = java.time.Duration.between(now.atZone(zone), to.atZone(zone)).seconds
+    val minutes = ((seconds + 59) / 60).coerceAtLeast(1)
+    val d = minutes / 1440
+    val h = minutes % 1440 / 60
+    val m = minutes % 60
+    val days = if (d == 1L) "1 day" else "$d days"
+    return when {
+        d > 0 -> if (h > 0) "$days $h h" else days
+        h > 0 -> if (m > 0) "$h h $m min" else "$h h"
+        else -> "$m min"
     }
 }

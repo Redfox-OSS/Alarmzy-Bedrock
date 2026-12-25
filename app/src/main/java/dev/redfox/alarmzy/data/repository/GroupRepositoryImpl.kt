@@ -33,14 +33,13 @@ class GroupRepositoryImpl @Inject constructor(
                     ringtoneUri = gwa.group.ringtoneUri,
                     ringtoneName = gwa.group.ringtoneName,
                     alarms = gwa.alarms.map { entity ->
-                        val days = AlarmRepositoryImpl.parseDays(entity.repeatDays)
                         Alarm(
                             id = entity.id,
                             hour = entity.hour,
                             minute = entity.minute,
                             label = entity.label,
                             isEnabled = entity.isEnabled,
-                            repeatMode = RepeatMode.fromDays(days),
+                            repeatMode = with(AlarmRepositoryImpl) { entity.repeatMode() },
                             ringtoneUri = entity.ringtoneUri,
                             ringtoneName = entity.ringtoneName,
                             vibrationEnabled = entity.vibrationEnabled,
@@ -102,10 +101,12 @@ class GroupRepositoryImpl @Inject constructor(
         val alarms = alarmDao.getAlarmsByGroupIdSync(groupId)
         for (alarm in alarms) {
             if (enabled) {
-                val days = AlarmRepositoryImpl.parseDays(alarm.repeatDays)
-                val triggerTime = AlarmRepositoryImpl.calculateNextTriggerTime(
-                    alarm.hour, alarm.minute, days
-                )
+                // A dated alarm whose day has passed stays off instead of ringing on another day.
+                if (with(AlarmRepositoryImpl) { alarm.isExpired() }) {
+                    alarmDao.setAlarmEnabled(alarm.id, false)
+                    continue
+                }
+                val triggerTime = with(AlarmRepositoryImpl) { alarm.nextTrigger() }
                 alarmDao.updateNextTriggerTime(alarm.id, triggerTime)
                 alarmScheduler.schedule(
                     Alarm(id = alarm.id, hour = alarm.hour, minute = alarm.minute,

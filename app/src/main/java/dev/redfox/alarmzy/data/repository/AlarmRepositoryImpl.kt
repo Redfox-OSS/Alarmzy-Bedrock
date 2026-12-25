@@ -10,6 +10,8 @@ import dev.redfox.alarmzy.domain.repository.AlarmRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.ZonedDateTime
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -33,7 +35,7 @@ class AlarmRepositoryImpl @Inject constructor(
 
     override suspend fun saveAlarm(alarm: Alarm): Long {
         val entity = alarm.toEntity()
-        val triggerTime = calculateNextTriggerTime(entity.hour, entity.minute, alarm.repeatMode.toDays())
+        val triggerTime = entity.nextTrigger()
         val entityWithTrigger = entity.copy(nextTriggerTimeMillis = triggerTime)
         val id = if (alarm.id == 0L) {
             alarmDao.insertAlarm(entityWithTrigger)
@@ -63,8 +65,9 @@ class AlarmRepositoryImpl @Inject constructor(
         alarmDao.setAlarmEnabled(id, enabled)
         if (enabled) {
             val alarm = alarmDao.getAlarmById(id) ?: return
-            val days = parseDays(alarm.repeatDays)
-            val triggerTime = calculateNextTriggerTime(alarm.hour, alarm.minute, days)
+            // Switching a past-dated alarm back on makes it ring at the next such time, once.
+            val live = if (alarm.isExpired()) alarm.copy(date = null).also { alarmDao.updateDate(id, null) } else alarm
+            val triggerTime = live.nextTrigger()
             alarmDao.updateNextTriggerTime(id, triggerTime)
             alarmScheduler.schedule(
                 Alarm(id = id, hour = alarm.hour, minute = alarm.minute,
@@ -87,14 +90,13 @@ class AlarmRepositoryImpl @Inject constructor(
 
     private suspend fun AlarmEntity.toDomain(): Alarm {
         val group = groupId?.let { groupDao.getGroupById(it) }
-        val days = parseDays(repeatDays)
         return Alarm(
             id = id,
             hour = hour,
             minute = minute,
             label = label,
             isEnabled = isEnabled,
-            repeatMode = RepeatMode.fromDays(days),
+            repeatMode = repeatMode(),
             ringtoneUri = ringtoneUri,
             ringtoneName = ringtoneName,
             vibrationEnabled = vibrationEnabled,
@@ -117,6 +119,7 @@ class AlarmRepositoryImpl @Inject constructor(
             label = label,
             isEnabled = isEnabled,
             repeatDays = daysString,
+            date = (repeatMode as? RepeatMode.OnDate)?.date?.toString(),
             ringtoneUri = ringtoneUri,
             ringtoneName = ringtoneName,
             vibrationEnabled = vibrationEnabled,
@@ -132,8 +135,26 @@ class AlarmRepositoryImpl @Inject constructor(
             if (daysString.isBlank()) emptySet()
             else daysString.split(",").map { DayOfWeek.of(it.trim().toInt()) }.toSet()
 
-        fun calculateNextTriggerTime(hour: Int, minute: Int, days: Set<DayOfWeek>): Long {
-            val now = java.time.ZonedDateTime.now()
+        fun AlarmEntity.repeatMode(): RepeatMode =
+            date?.let { RepeatMode.OnDate(LocalDate.parse(it)) } ?: RepeatMode.fromDays(parseDays(repeatDays))
+
+        fun AlarmEntity.nextTrigger(now: ZonedDateTime = ZonedDateTime.now()): Long =
+            date?.let { dateTrigger(LocalDate.parse(it), hour, minute, now) }
+                ?: calculateNextTriggerTime(hour, minute, parseDays(repeatDays), now)
+
+        /** True for a dated alarm whose moment has gone by: it must never ring on another day. */
+        fun AlarmEntity.isExpired(now: ZonedDateTime = ZonedDateTime.now()): Boolean =
+            date != null && nextTrigger(now) <= now.toInstant().toEpochMilli()
+
+        fun dateTrigger(date: LocalDate, hour: Int, minute: Int, now: ZonedDateTime = ZonedDateTime.now()): Long =
+            date.atTime(hour, minute).atZone(now.zone).toInstant().toEpochMilli()
+
+        fun calculateNextTriggerTime(
+            hour: Int,
+            minute: Int,
+            days: Set<DayOfWeek>,
+            now: ZonedDateTime = ZonedDateTime.now(),
+        ): Long {
             val todayAlarmTime = now.withHour(hour).withMinute(minute).withSecond(0).withNano(0)
 
             if (days.isEmpty()) {

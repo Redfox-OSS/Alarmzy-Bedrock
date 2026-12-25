@@ -154,7 +154,7 @@ class AlarmEditViewModel @Inject constructor(
 
     private fun save() {
         val state = _uiState.value
-        if (!state.canSave) return
+        if (!state.canSave || state.datePassed()) return
 
         if (state.isSeries) {
             viewModelScope.launch {

@@ -1,6 +1,13 @@
 package dev.redfox.alarmzy.presentation.alarmedit
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -105,8 +112,10 @@ import dev.redfox.bedrock.theme.BedrockTheme
 import dev.redfox.bedrock.theme.BrShapes
 import dev.redfox.bedrock.theme.BrSpacing
 import java.time.DayOfWeek
+import java.time.LocalDateTime
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 private val SeriesIntervals = listOf(5, 10, 15, 20, 30, 60)
 
@@ -127,6 +136,13 @@ fun AlarmEditScreen(
     val type = BedrockTheme.typography
     var showEndTimePicker by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    // Ticks with the clock so "in 5 min" and a time that slips into the past stay true on screen.
+    val now by produceState(LocalDateTime.now()) {
+        while (true) {
+            delay(1_000L * (60 - LocalDateTime.now().second))
+            value = LocalDateTime.now()
+        }
+    }
     val scrollState = rememberScrollState()
     val collapse = rememberTopBarCollapse(scrollState)
     val title = if (uiState.isNew) "New alarm" else "Edit alarm"
@@ -198,6 +214,9 @@ fun AlarmEditScreen(
 
             RepeatSection(
                 repeatMode = uiState.repeatMode,
+                datedAt = uiState.datedAt,
+                now = now,
+                seriesCount = uiState.seriesCount,
                 onRepeatChange = { onIntent(AlarmEditIntent.SetRepeatMode(it)) }
             )
             Spacer(Modifier.height(BrSpacing.Section))
@@ -257,7 +276,7 @@ fun AlarmEditScreen(
                 modifier = Modifier.fillMaxWidth(),
                 icon = if (uiState.isSeries) painterResource(R.drawable.ic_alarm_add) else null,
                 // While saving the label becomes a spinner; loading also blocks a second tap.
-                enabled = uiState.canSave || uiState.isSaving,
+                enabled = (uiState.canSave && !uiState.datePassed(now)) || uiState.isSaving,
                 loading = uiState.isSaving
             )
         }
@@ -451,7 +470,28 @@ private fun SeriesSummary(uiState: AlarmEditUiState) {
 }
 
 @Composable
-private fun RepeatSection(repeatMode: RepeatMode, onRepeatChange: (RepeatMode) -> Unit) {
+private fun RepeatSection(
+    repeatMode: RepeatMode,
+    datedAt: LocalDateTime?,
+    now: LocalDateTime,
+    seriesCount: Int,
+    onRepeatChange: (RepeatMode) -> Unit,
+) {
+    // Leaving "On a date" clears it; keep the last one so the calendar doesn't empty mid-exit.
+    val lastDatedAt = remember { arrayOf(datedAt) }
+    if (datedAt != null) lastDatedAt[0] = datedAt
+    val dateView = remember { BringIntoViewRequester() }
+    var dateSize by remember { mutableStateOf(IntSize.Zero) }
+    var justPicked by remember { mutableStateOf(false) }
+    val navBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val barHeight = with(LocalDensity.current) { (navBar + BottomActionBarHeight + BrSpacing.M).toPx() }
+    LaunchedEffect(justPicked) {
+        if (!justPicked) return@LaunchedEffect
+        // Once it has opened, scroll the calendar clear of the button bar.
+        delay(BrDurations.Linger.toLong())
+        dateView.bringIntoView(Rect(0f, 0f, dateSize.width.toFloat(), dateSize.height + barHeight))
+        justPicked = false
+    }
     Column(Modifier.fillMaxWidth()) {
         SectionHeader("Repeat", Modifier.padding(horizontal = BrSpacing.Gutter))
         // Scrolls edge to edge; the padding inside the scroll lines the first chip up with the gutter.
@@ -462,8 +502,25 @@ private fun RepeatSection(repeatMode: RepeatMode, onRepeatChange: (RepeatMode) -
                 .padding(horizontal = BrSpacing.Gutter),
             horizontalArrangement = Arrangement.spacedBy(BrSpacing.S)
         ) {
+            BrChip(
+                label = "Once",
+                selected = repeatMode == RepeatMode.OneTime,
+                onClick = { onRepeatChange(RepeatMode.OneTime) }
+            )
+            BrChip(
+                label = "On a date",
+                selected = datedAt != null,
+                onClick = {
+                    if (datedAt == null) {
+                        justPicked = true
+                        // Coming back from another repeat restores the day picked before.
+                        val today = now.toLocalDate()
+                        val picked = lastDatedAt[0]?.toLocalDate()?.takeIf { it >= today }
+                        onRepeatChange(RepeatMode.OnDate(picked ?: today.plusDays(1)))
+                    }
+                }
+            )
             listOf(
-                "Once" to RepeatMode.OneTime,
                 "Daily" to RepeatMode.Daily,
                 "Weekdays" to RepeatMode.Weekdays,
                 "Weekends" to RepeatMode.Weekends
@@ -478,6 +535,28 @@ private fun RepeatSection(repeatMode: RepeatMode, onRepeatChange: (RepeatMode) -
                     if (!isCustom) onRepeatChange(RepeatMode.Custom(repeatMode.toDays()))
                 }
             )
+        }
+        AnimatedVisibility(
+            visible = datedAt != null,
+            enter = BrTransitions.expandIn,
+            exit = BrTransitions.collapseOut
+        ) {
+            val at = lastDatedAt[0] ?: return@AnimatedVisibility
+            Column(
+                modifier = Modifier
+                    .bringIntoViewRequester(dateView)
+                    .onSizeChanged { dateSize = it }
+                    .padding(horizontal = BrSpacing.Gutter)
+                    .padding(top = BrSpacing.L),
+                verticalArrangement = Arrangement.spacedBy(BrSpacing.M)
+            ) {
+                AlarmCalendar(
+                    selected = at.toLocalDate(),
+                    today = now.toLocalDate(),
+                    onSelect = { onRepeatChange(RepeatMode.OnDate(it)) }
+                )
+                AlarmDateSummary(at = at, now = now, seriesCount = seriesCount)
+            }
         }
         AnimatedVisibility(
             visible = repeatMode is RepeatMode.Custom,

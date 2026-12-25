@@ -2,6 +2,7 @@ package dev.redfox.alarmzy.presentation.alarmedit
 
 import dev.redfox.alarmzy.domain.model.AlarmGroup
 import dev.redfox.alarmzy.domain.model.RepeatMode
+import java.time.LocalDateTime
 
 data class AlarmEditUiState(
     val isNew: Boolean = true,
@@ -45,6 +46,13 @@ data class AlarmEditUiState(
             if (times.lastOrNull() != endMinutes) times.add(endMinutes)
             return times
         }
+
+    /** When an alarm for a chosen date first rings; null for every other repeat. */
+    val datedAt: LocalDateTime?
+        get() = (repeatMode as? RepeatMode.OnDate)?.date?.atTime(hour, minute)
+
+    /** True when the chosen date and time have gone by, so the alarm could never ring. */
+    fun datePassed(now: LocalDateTime = LocalDateTime.now()): Boolean = datedAt?.let { it <= now } ?: false
 
     val seriesCount: Int get() = seriesTimes.size
     val seriesRangeValid: Boolean get() = endMinutes > startMinutes

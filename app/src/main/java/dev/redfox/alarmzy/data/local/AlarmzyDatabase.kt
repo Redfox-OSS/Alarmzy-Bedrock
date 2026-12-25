@@ -13,7 +13,7 @@ import dev.redfox.alarmzy.data.local.entity.GroupEntity
 
 @Database(
     entities = [AlarmEntity::class, GroupEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -39,6 +39,13 @@ abstract class AlarmzyDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `groups` ADD COLUMN `ringtoneUri` TEXT DEFAULT NULL")
                 db.execSQL("ALTER TABLE `groups` ADD COLUMN `ringtoneName` TEXT DEFAULT NULL")
+            }
+        }
+
+        /** Alarms for one chosen date. Existing alarms get NULL = no date. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `alarms` ADD COLUMN `date` TEXT DEFAULT NULL")
             }
         }
     }
