@@ -19,3 +19,9 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+# Bar colours come from themes.xml. These setters are deprecated and ignored from Android 15, and
+# Google Play flags them, but androidx.activity and Bedrock still call them for older versions.
+-assumenosideeffects class android.view.Window {
+    public void setStatusBarColor(int);
+    public void setNavigationBarColor(int);
+}

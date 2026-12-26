@@ -1,5 +1,8 @@
 package dev.redfox.alarmzy.alarm
 
+import android.graphics.Color
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import android.app.KeyguardManager
 import android.content.Intent
 import android.os.Bundle
@@ -45,6 +48,11 @@ class AlarmRingingActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Dark artwork behind both bars, so their icons stay light.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+        )
 
         setShowWhenLocked(true)
         setTurnScreenOn(true)

@@ -1,5 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.Alarmzy" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- Android 12-14 need transparent bars spelled out for edge to edge. Android 15+ always draws
+         edge to edge and deprecates these attributes, so values-v35 leaves them out. The release
+         build drops the equivalent Window calls (see proguard-rules.pro): keep both in step. -->
+    <style name="Theme.Alarmzy" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:dialogTheme">@style/Theme.Alarmzy.Dialog</item>
+    </style>
+
+    <!-- The window behind sheets and dialogs. -->
+    <style name="Theme.Alarmzy.Dialog" parent="android:Theme.Material.Light.Dialog">
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
 </resources>
