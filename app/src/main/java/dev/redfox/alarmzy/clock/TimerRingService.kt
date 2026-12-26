@@ -11,9 +11,11 @@ import androidx.datastore.preferences.core.Preferences
 import dagger.hilt.android.AndroidEntryPoint
 import dev.redfox.alarmzy.alarm.AlarmPlayer
 import dev.redfox.alarmzy.alarm.AlarmRingingActivity
+import dev.redfox.alarmzy.domain.model.TimerStatus
 import dev.redfox.alarmzy.presentation.settings.SettingsViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -25,8 +27,8 @@ import javax.inject.Inject
 /**
  * Foreground service that rings when a timer reaches zero. Mirrors [dev.redfox.alarmzy.alarm.AlarmService]:
  * high-priority full-screen notification, the shared ringing screen (Stop only), the user's default
- * ringtone/vibration, and an auto-stop after [AUTO_STOP_MILLIS]. Stopping goes through
- * [TimerEngine.cancel], which stops this service.
+ * ringtone/vibration, and an auto-stop after [AUTO_STOP_MILLIS]. Only [TimerReceiver] starts it. It
+ * stops itself once the timer leaves FINISHED ([TimerEngine.cancel], "+1 min").
  */
 @AndroidEntryPoint
 class TimerRingService : Service() {
@@ -39,6 +41,7 @@ class TimerRingService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var player: AlarmPlayer? = null
+    private var ringing: Job? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action != ACTION_RING) {
@@ -61,6 +64,12 @@ class TimerRingService : Service() {
 
         val notification = TimerNotifications.buildFinished(this, durationMs, fullScreen)
         startForeground(TimerNotifications.ID_RINGING, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+
+        ringing?.cancel()
+        ringing = serviceScope.launch {
+            timerEngine.state.first { it.status != TimerStatus.FINISHED }
+            stopSelf()
+        }
 
         if (Settings.canDrawOverlays(this)) startActivity(ringingIntent)
 

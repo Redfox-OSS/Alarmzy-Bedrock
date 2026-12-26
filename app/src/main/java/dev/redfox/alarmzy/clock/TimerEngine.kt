@@ -2,7 +2,6 @@ package dev.redfox.alarmzy.clock
 
 import android.app.AlarmManager
 import android.content.Context
-import android.content.Intent
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -89,10 +88,14 @@ class TimerEngine @Inject constructor(
     }
 
     /**
-     * Called by [TimerReceiver] when the finish alarm fires. Ignores stale fires (the timer was
-     * paused, cancelled or restarted since) and only then calls [onRing] to start ringing.
+     * Called by [TimerReceiver] when the finish alarm fires. False for a stale fire (the timer was
+     * paused, cancelled or restarted since); true means the caller should start ringing.
+     *
+     * Ringing is the receiver's job on purpose: [dev.redfox.alarmzy.alarm.BootReceiver] uses this
+     * class, and an app may not start a media-playback service from boot (Android 15+ crashes it),
+     * so nothing here refers to the ring service.
      */
-    fun finish(onRing: () -> Unit) = mutate(onAccepted = onRing) { s ->
+    suspend fun finish(): Boolean = transition { s ->
         val due = s.status == TimerStatus.RUNNING &&
             System.currentTimeMillis() >= s.endAtMillis - FIRE_TOLERANCE_MS
         if (due) s.copy(status = TimerStatus.FINISHED) else s
@@ -125,25 +128,33 @@ class TimerEngine @Inject constructor(
         onAccepted: (() -> Unit)? = null,
         transform: (TimerState) -> TimerState,
     ) {
-        scope.launch {
-            loaded.await()
-            mutex.withLock {
-                val prev = _state.value
-                val next = transform(prev)
-                if (next != prev) {
-                    _state.value = next
-                    persist(next)
-                    onAccepted?.invoke()
-                }
-                if (next != prev || reapplySideEffects) applySideEffects(prev, next)
+        scope.launch { transition(reapplySideEffects, onAccepted, transform) }
+    }
+
+    /** [mutate], awaited: returns whether [transform] changed the state. */
+    private suspend fun transition(
+        reapplySideEffects: Boolean = false,
+        onAccepted: (() -> Unit)? = null,
+        transform: (TimerState) -> TimerState,
+    ): Boolean {
+        loaded.await()
+        return mutex.withLock {
+            val prev = _state.value
+            val next = transform(prev)
+            if (next != prev) {
+                _state.value = next
+                persist(next)
+                onAccepted?.invoke()
             }
+            if (next != prev || reapplySideEffects) applySideEffects(prev, next)
+            next != prev
         }
     }
 
     private fun applySideEffects(prev: TimerState, next: TimerState) {
-        // Leaving FINISHED (Stop, +1 min, auto-stop) silences the ringer and the "Time's up" notice.
+        // Leaving FINISHED (Stop, +1 min, auto-stop) clears the "Time's up" notice. The ring service
+        // watches the state and stops itself.
         if (prev.status == TimerStatus.FINISHED && next.status != TimerStatus.FINISHED) {
-            context.stopService(Intent(context, TimerRingService::class.java))
             TimerNotifications.cancelFinished(context)
         }
         when (next.status) {

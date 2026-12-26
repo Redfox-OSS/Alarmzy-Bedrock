@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.runBlocking
 import javax.inject.Inject
 
 /**
@@ -19,8 +20,10 @@ class TimerReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val appContext = context.applicationContext
         when (intent.action) {
-            ACTION_FIRE -> timerEngine.finish {
-                // Only for a genuine (non-stale) finish. Allowed from an exact-alarm broadcast.
+            // Rings only for a genuine (non-stale) finish. Starting the service is allowed here
+            // because this broadcast comes from an exact alarm. Blocking is brief (one small
+            // preferences read and write), and keeps the start inside that broadcast.
+            ACTION_FIRE -> if (runBlocking { timerEngine.finish() }) {
                 appContext.startForegroundService(
                     Intent(appContext, TimerRingService::class.java).setAction(TimerRingService.ACTION_RING)
                 )
