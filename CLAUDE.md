@@ -103,6 +103,10 @@ Weather is opt-in (off by default) and is the app's only network use: a `Weather
 - Room schema version is 5 with explicit migrations: `1_2` (group `color`), `2_3` (group `icon`), `3_4` (group ringtone), `4_5` (alarm `date`). `exportSchema = true` writes JSON to `app/schemas/` — bump the version and add a `Migration` (never rely on destructive migration) when changing entities.
 - **Dated alarms**: `RepeatMode.OnDate` is stored as an ISO string in `AlarmEntity.date`. Always get trigger times from `AlarmEntity.nextTrigger()` and check `isExpired()`: a dated alarm must never ring on another day (boot and group toggles switch expired ones off; turning one back on by hand clears the date).
 
+**Boot and foreground services**: Android 15+ crashes an app that starts a media-playback service from `BOOT_COMPLETED`, and Google Play flags code that merely could. Only `AlarmReceiver` and `TimerReceiver` may start the ring services (their exact alarms allow it); nothing reachable from `BootReceiver`, including `TimerEngine`, may refer to them.
+
+**System bars**: both activities call `enableEdgeToEdge`. Release builds strip `Window.setStatusBarColor`/`setNavigationBarColor` (deprecated, flagged by Play; see `proguard-rules.pro`), so on Android 12–14 the transparent bars come from `values/themes.xml`. Check a **release** build there when touching either.
+
 **In-app updates** (`presentation/update/InAppUpdater`, created in `MainActivity.onCreate`): Play Core app-update. Releases with in-app update priority ≥ 4 (set via the Play Developer API, not the Console UI) force an IMMEDIATE update; anything else offers a FLEXIBLE update at most once a day and shows `UpdateReadyBanner` ("Update ready · Restart") when downloaded. Only works for Play-installed builds (internal testing counts); sideloaded builds silently get no update info.
 
 Settings are stored in **DataStore Preferences** (not Room), read/written directly by `SettingsViewModel` via typed keys in its companion object.
